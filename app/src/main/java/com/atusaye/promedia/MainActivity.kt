@@ -9,7 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.view.Gravity\nimport android.text.InputType
+import android.view.Gravity
+import android.text.InputType
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
@@ -297,5 +298,4 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    companion object { private const val INPUT_TYPE =  URI_TYPE_PLACEHOLDER }
 }
