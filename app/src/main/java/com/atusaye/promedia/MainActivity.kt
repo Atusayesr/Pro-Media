@@ -3,6 +3,7 @@ package com.atusaye.promedia
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
@@ -35,7 +36,7 @@ class MainActivity : AppCompatActivity() {
     private val tracks = mutableListOf<Track>()
     private val radio = mutableListOf<Pair<String, String>>()
     private val playlists = linkedMapOf<String, MutableList<Track>>()
-    private var currentTheme = 0
+    private var currentTheme = 1
     private var repeatMode = 0
     private var shuffle = false
     private var abStart = -1L
@@ -71,31 +72,129 @@ class MainActivity : AppCompatActivity() {
         else status.text = "Allow music access to show songs on your device."
     }
 
-    private fun buildUi() {
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 16, 16, 12) }
-        val header = TextView(this).apply { text = "Pro-Media"; textSize = 27f; gravity = Gravity.CENTER_VERTICAL }
-        root.addView(header)
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Songs", "Playlists", "Radio", "Settings").forEach { label ->
-            val b = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { when(label) {
-                "Songs" -> showSongs()
-                "Playlists" -> showPlaylists()
-                "Radio" -> showRadio()
-                "Settings" -> showSettings()
-            } } }
-            tabs.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int = 18, stroke: Int? = null): android.graphics.drawable.GradientDrawable {
+        return android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
         }
-        root.addView(tabs)
-        status = TextView(this).apply { text = "Scan your music library"; textSize = 13f; setPadding(4, 8, 4, 8) }
-        root.addView(status)
-        val scroll = ScrollView(this)
+    }
+
+    private fun buildUi() {
+        val bg = 0xFF080B10.toInt()
+        val panel = 0xFF111923.toInt()
+        val accent = 0xFF38BDF8.toInt()
+        val muted = 0xFF8A9AAA.toInt()
+
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(12))
+            setBackgroundColor(bg)
+        }
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(18))
+        }
+        val brand = TextView(this).apply {
+            text = "PRO-MEDIA"
+            textSize = 22f
+            letterSpacing = 0.12f
+            setTextColor(0xFFF4F8FC.toInt())
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        }
+        val badge = TextView(this).apply {
+            text = "  MUSIC PLAYER  "
+            textSize = 9f
+            letterSpacing = 0.08f
+            setTextColor(accent)
+            background = rounded(0x2229B6F6, 20, 0x6638BDF8)
+            setPadding(dp(9), dp(7), dp(9), dp(7))
+        }
+        top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(badge)
+        root.addView(top)
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF142536.toInt(), 24, 0x5538BDF8)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+        TextView(this).apply {
+            text = "YOUR SOUND. YOUR SPACE."
+            textSize = 11f
+            letterSpacing = 0.16f
+            setTextColor(accent)
+        }.also { hero.addView(it) }
+        TextView(this).apply {
+            text = "Feel every beat."
+            textSize = 25f
+            setTextColor(0xFFFFFFFF.toInt())
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, dp(7), 0, dp(4))
+        }.also { hero.addView(it) }
+        status = TextView(this).apply {
+            text = "Your music library is ready when you are."
+            textSize = 12f
+            setTextColor(0xFFB5C5D3.toInt())
+        }
+        hero.addView(status)
+        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+
+        val tabsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(panel, 18)
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+        }
+        listOf("Songs", "Playlists", "Radio", "Settings").forEach { label ->
+            val b = TextView(this).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFDCE8F1.toInt())
+                setPadding(dp(5), dp(12), dp(5), dp(12))
+                setOnClickListener { when (label) {
+                    "Songs" -> showSongs()
+                    "Playlists" -> showPlaylists()
+                    "Radio" -> showRadio()
+                    "Settings" -> showSettings()
+                } }
+            }
+            tabsCard.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        root.addView(tabsCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+
+        val sectionTitle = TextView(this).apply {
+            text = "YOUR LIBRARY"
+            textSize = 11f
+            letterSpacing = 0.14f
+            setTextColor(0xFF9FB2C3.toInt())
+            setPadding(dp(3), dp(4), 0, dp(10))
+        }
+        root.addView(sectionTitle)
+        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val now = TextView(this).apply { text = "NOW PLAYING"; textSize = 12f }
-        root.addView(now)
+
+        val playerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF111923.toInt(), 22, 0x4438BDF8)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        TextView(this).apply {
+            text = "NOW PLAYING"
+            textSize = 10f
+            letterSpacing = 0.16f
+            setTextColor(accent)
+        }.also { playerCard.addView(it) }
         val seek = SeekBar(this).apply {
             max = 1000
+            progressTintList = ColorStateList.valueOf(accent)
+            thumbTintList = ColorStateList.valueOf(0xFFEAF8FF.toInt())
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser) player?.let { if (it.duration > 0) it.seekTo((it.duration * progress) / 1000L) }
@@ -104,33 +203,43 @@ class MainActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         }
-        root.addView(seek)
+        playerCard.addView(seek)
         handler.post(object : Runnable {
             override fun run() {
                 player?.let { p -> if (p.duration > 0 && !seek.isPressed) seek.progress = ((p.currentPosition * 1000L) / p.duration).toInt() }
                 handler.postDelayed(this, 500)
             }
         })
-        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        addControl(controls, "−10s", { player?.let { it.seekTo((it.currentPosition - 10_000L).coerceAtLeast(0L)) } })
-        addControl(controls, "⏮", { player?.seekToPreviousMediaItem() })
-        addControl(controls, "▶ / ⏸", { player?.let { if (it.isPlaying) it.pause() else it.play() } })
-        addControl(controls, "⏭", { player?.seekToNextMediaItem() })
-        addControl(controls, "+10s", { player?.let { it.seekTo((it.currentPosition + 10_000L).coerceAtMost(if (it.duration > 0) it.duration else it.currentPosition)) } })
-        root.addView(controls)
-        val extra = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        addControl(extra, "Shuffle", { shuffle = !shuffle; player?.shuffleModeEnabled = shuffle; status.text = "Shuffle: $shuffle" })
-        addControl(extra, "Repeat", { repeatMode = (repeatMode + 1) % 3; player?.repeatMode = repeatMode; status.text = arrayOf("Repeat off", "Repeat all", "Repeat one")[repeatMode] })
-        addControl(extra, "A–B", { setAbRepeat() })
-        root.addView(extra)
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        addControl(controls, "−10", { player?.let { it.seekTo((it.currentPosition - 10_000L).coerceAtLeast(0L)) } })
+        addControl(controls, "|◀", { player?.seekToPreviousMediaItem() })
+        addControl(controls, "▶ / II", { player?.let { if (it.isPlaying) it.pause() else it.play() } }, true)
+        addControl(controls, "▶|", { player?.seekToNextMediaItem() })
+        addControl(controls, "+10", { player?.let { it.seekTo((it.currentPosition + 10_000L).coerceAtMost(if (it.duration > 0) it.duration else it.currentPosition)) } })
+        playerCard.addView(controls)
+        val extras = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        addControl(extras, "SHUFFLE", { shuffle = !shuffle; player?.shuffleModeEnabled = shuffle; status.text = "Shuffle: $shuffle" })
+        addControl(extras, "REPEAT", { repeatMode = (repeatMode + 1) % 3; player?.repeatMode = repeatMode; status.text = arrayOf("Repeat off", "Repeat all", "Repeat one")[repeatMode] })
+        addControl(extras, "A–B LOOP", { setAbRepeat() })
+        playerCard.addView(extras)
+        root.addView(playerCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
         setContentView(root)
-        applyTheme()
         showSongs()
     }
 
-    private fun addControl(parent: LinearLayout, label: String, action: () -> Unit) {
-        parent.addView(Button(this).apply { text = label; isAllCaps = false; setOnClickListener { action() } },
-            LinearLayout.LayoutParams(0, -2, 1f))
+    private fun addControl(parent: LinearLayout, label: String, action: () -> Unit, primary: Boolean = false) {
+        val button = TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            textSize = if (primary) 13f else 10f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(if (primary) 0xFF06121B.toInt() else 0xFFD9E7F1.toInt())
+            background = rounded(if (primary) 0xFF38BDF8.toInt() else 0xFF1B2936.toInt(), 30)
+            setPadding(dp(if (primary) 14 else 7), dp(if (primary) 13 else 11), dp(if (primary) 14 else 7), dp(if (primary) 13 else 11))
+            setOnClickListener { action() }
+        }
+        parent.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
     }
 
     private fun scanMusic() {
@@ -158,13 +267,16 @@ class MainActivity : AppCompatActivity() {
     private fun clearList() { list.removeAllViews() }
     private fun row(text: String, action: () -> Unit, longAction: (() -> Unit)? = null) {
         val item = TextView(this).apply {
-            this.text = text; textSize = 16f; setPadding(12, 15, 12, 15)
+            this.text = text
+            textSize = 14f
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextColor(0xFFEAF2F8.toInt())
+            background = rounded(0xFF111923.toInt(), 16, 0x2238BDF8)
+            setPadding(dp(16), dp(15), dp(16), dp(15))
             setOnClickListener { action() }
             if (longAction != null) setOnLongClickListener { longAction(); true }
         }
-        list.addView(item)
-        val line = View(this).apply { setBackgroundColor(themes[currentTheme][1]); layoutParams = LinearLayout.LayoutParams(-1, 1) }
-        list.addView(line)
+        list.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
     }
 
     private fun showSongs() {
@@ -252,22 +364,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettings() {
         clearList()
-        listOf("White & Sky Blue", "Black & Sky Blue", "Metallic Gray & Sky Blue").forEachIndexed { i, label ->
-            row(label + if (i == currentTheme) "  ✓" else "", { currentTheme = i; applyTheme(); showSettings() })
-        }
-        row("Rescan music library", { scanMusic() })
-        row("About Pro-Media", { AlertDialog.Builder(this).setMessage("Pro-Media 1.0.0\nMusic and internet radio player\nMinimum Android: 8.0").setPositiveButton("OK", null).show() })
-    }
-
-    private fun applyTheme() {
-        val t = themes[currentTheme]
-        root.setBackgroundColor(t[0])
-        fun paint(v: View) {
-            if (v is TextView) v.setTextColor(t[2])
-            if (v is LinearLayout) for (i in 0 until v.childCount) paint(v.getChildAt(i))
-        }
-        paint(root)
-        status.setTextColor(t[2])
+        row("Rescan music library\nSearch your phone for audio files", { scanMusic() })
+        row("About Pro-Media\nVersion 1.1.0 • Music and internet radio player", {
+            AlertDialog.Builder(this).setMessage("Pro-Media 1.1.0\nMusic and internet radio player\nMinimum Android: 8.0").setPositiveButton("OK", null).show()
+        })
+        status.text = "Make Pro-Media yours. Your music stays on your device."
     }
 
     private fun setAbRepeat() {
