@@ -19,6 +19,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -47,6 +48,24 @@ class MainActivity : AppCompatActivity() {
     private var abStart = -1L
     private var abEnd = -1L
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var nowArtwork: ImageView? = null
+    private var nowTitle: TextView? = null
+    private var nowArtist: TextView? = null
+    private var nowSeek: SeekBar? = null
+    private var nowTime: TextView? = null
+    private var nowPlayPause: TextView? = null
+    private var nowScreenVisible = false
+    private val playerListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (nowScreenVisible) updateNowPlayingDetails()
+        }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            nowPlayPause?.text = if (isPlaying) "❚❚  Pause" else "▶  Play"
+        }
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (nowScreenVisible) updateNowPlayingDetails()
+        }
+    }
 
     private data class Palette(val bg: Int, val panel: Int, val accent: Int, val text: Int, val muted: Int, val border: Int)
     private val palettes = listOf(
@@ -62,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         playlists["My Playlist"] = mutableListOf()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
-        controllerFuture.addListener({ try { player = controllerFuture.get() } catch (_: Exception) { statusOrNull("Player could not start") } }, ContextCompat.getMainExecutor(this))
+        controllerFuture.addListener({ try { player = controllerFuture.get(); player?.addListener(playerListener) } catch (_: Exception) { statusOrNull("Player could not start") } }, ContextCompat.getMainExecutor(this))
         buildShell()
         requestAudioPermission()
     }
@@ -82,18 +101,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildShell() {
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 18, 18, 12) }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(18)) }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val brand = label("PRO-MEDIA", 25f, true, palette.text)
         brand.letterSpacing = .08f
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(chip("MUSIC PLAYER", palette.accent) {})
         root.addView(header)
-        val hero = card(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 16, 18, 16) })
-        hero.addView(label("YOUR SOUND. YOUR SPACE.", 12f, true, palette.accent))
-        hero.addView(label("Feel every beat.", 25f, true, palette.text).apply { setPadding(0, 10, 0, 5) })
-        hero.addView(label("Tap the player to open your full listening screen.", 14f, false, palette.muted))
-        root.addView(hero, marginParams(top = 18, bottom = 14))
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(4, 4, 4, 4); background = rounded(palette.panel, 22) }
         listOf("Songs", "Playlists", "Radio", "Settings").forEach { title ->
             nav.addView(chip(title, palette.text) { when(title) { "Songs" -> showSongs(); "Playlists" -> showPlaylists(); "Radio" -> showRadio(); else -> showSettings() } }, LinearLayout.LayoutParams(0, 48, 1f))
@@ -108,30 +122,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
         applyTheme()
         showSongs()
-        addMiniPlayer()
-    }
-
-    private fun addMiniPlayer() {
-        val mini = card(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 10, 12, 8) })
-        mini.addView(label("NOW PLAYING  ·  TAP TO EXPAND", 11f, true, palette.accent))
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, 6, 0, 0) }
-        val info = label("Nothing playing yet\nChoose a song from your library", 13f, false, palette.text)
-        row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(chip("▶ / ❚❚", palette.accent) { player?.let { if (it.isPlaying) it.pause() else it.play() } })
-        mini.addView(row)
-        mini.setOnClickListener { showNowPlaying() }
-        root.addView(mini, marginParams(top = 8))
-        handler.post(object : Runnable {
-            override fun run() {
-                val p = player
-                if (p != null && p.mediaItemCount > 0) {
-                    val title = p.mediaMetadata.title?.toString() ?: "Unknown title"
-                    val artist = p.mediaMetadata.artist?.toString() ?: "Unknown artist"
-                    info.text = "$title\n$artist"
-                }
-                handler.postDelayed(this, 1000)
-            }
-        })
     }
 
     private fun scanMusic() {
@@ -167,6 +157,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSongs(section: String = "All Songs") {
+        nowScreenVisible = false; handler.removeCallbacks(progressRunnable)
         clearContent()
         content.addView(label("YOUR LIBRARY", 12f, true, palette.muted).apply { setPadding(4, 8, 4, 10) })
         val sub = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -193,47 +184,95 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNowPlaying() {
         clearContent()
-        val p = player
-        val title = p?.mediaMetadata?.title?.toString() ?: "No song selected"
-        val artist = p?.mediaMetadata?.artist?.toString() ?: "Choose a song from your library"
-        val artwork = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(palette.panel, 24) }
-        val uri = p?.currentMediaItem?.localConfiguration?.uri
-        val track = tracks.firstOrNull { it.uri == uri }
-        if (track != null) loadArtwork(artwork, track) else artwork.setImageResource(android.R.drawable.ic_media_play)
-        content.addView(artwork, LinearLayout.LayoutParams(-1, resources.displayMetrics.widthPixels - 64).apply { setMargins(6, 14, 6, 20) })
+        nowScreenVisible = true
+        val art = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = rounded(palette.panel, 22)
+        }
+        nowArtwork = art
+        content.addView(art, LinearLayout.LayoutParams(-1, (resources.displayMetrics.widthPixels - 72).coerceAtMost(dp(360))).apply {
+            setMargins(6, dp(8), 6, dp(18))
+        })
         content.addView(label("NOW PLAYING", 12f, true, palette.accent).apply { gravity = Gravity.CENTER })
-        content.addView(label(title, 23f, true, palette.text).apply { gravity = Gravity.CENTER; setPadding(4, 8, 4, 3) })
-        content.addView(label(artist, 15f, false, palette.muted).apply { gravity = Gravity.CENTER; setPadding(4, 0, 4, 16) })
-        val seek = SeekBar(this).apply { progressTintList = android.content.res.ColorStateList.valueOf(palette.accent); thumbTintList = android.content.res.ColorStateList.valueOf(palette.accent); max = 1000 }
-        content.addView(seek)
-        val time = label("00:00                                  00:00", 11f, false, palette.muted)
-        content.addView(time)
-        handler.post(object : Runnable {
-            override fun run() {
-                val current = player
-                if (current != null && current.duration > 0) {
-                    if (!seek.isPressed) seek.progress = (current.currentPosition * 1000L / current.duration).toInt()
-                    time.text = "${formatTime(current.currentPosition)}                              ${formatTime(current.duration)}"
-                }
-                if (seek.isShown) handler.postDelayed(this, 500)
+        nowTitle = label("Loading song…", 22f, true, palette.text).apply { gravity = Gravity.CENTER; setPadding(4, 8, 4, 3) }
+        content.addView(nowTitle)
+        nowArtist = label("", 15f, false, palette.muted).apply { gravity = Gravity.CENTER; setPadding(4, 0, 4, 12) }
+        content.addView(nowArtist)
+        nowSeek = SeekBar(this).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(palette.accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(palette.accent)
+            max = 1000
+        }
+        content.addView(nowSeek)
+        nowTime = label("0:00                                      0:00", 11f, false, palette.muted)
+        content.addView(nowTime)
+        nowSeek?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                if (fromUser) player?.let { if (it.duration > 0) it.seekTo(it.duration * value / 1000L) }
             }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) { if (fromUser) player?.let { if (it.duration > 0) it.seekTo(it.duration * value / 1000L) } }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, 12, 0, 12) }
-        listOf("⏮", "▶ / ❚❚", "⏭").forEachIndexed { i, text -> controls.addView(chip(text, if (i == 1) palette.accent else palette.text) { when(i) { 0 -> player?.seekToPreviousMediaItem(); 1 -> player?.let { if (it.isPlaying) it.pause() else it.play() }; 2 -> player?.seekToNextMediaItem() } }, LinearLayout.LayoutParams(0, 54, 1f)) }
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) }
+        controls.addView(chip("⏮", palette.text) { player?.seekToPreviousMediaItem() }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        nowPlayPause = chip("▶  Play", palette.accent) { player?.let { if (it.isPlaying) it.pause() else it.play() } }
+        controls.addView(nowPlayPause, LinearLayout.LayoutParams(0, dp(54), 1f))
+        controls.addView(chip("⏭", palette.text) { player?.seekToNextMediaItem() }, LinearLayout.LayoutParams(0, dp(54), 1f))
         content.addView(controls)
-        val extras = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        extras.addView(chip("Shuffle", palette.text) { player?.shuffleModeEnabled = !(player?.shuffleModeEnabled ?: false) })
-        extras.addView(chip("Repeat", palette.text) { player?.repeatMode = ((player?.repeatMode ?: 0) + 1) % 3 })
-        extras.addView(chip("＋ Playlist", palette.text) { track?.let { addTrackToPlaylist(it) } })
+        val extras = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        extras.addView(chip("Shuffle", palette.text) { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } })
+        extras.addView(chip("Repeat", palette.text) { player?.let { it.repeatMode = (it.repeatMode + 1) % 3 } })
+        extras.addView(chip("＋ Playlist", palette.text) { currentTrack()?.let { addTrackToPlaylist(it) } })
         extras.addView(chip("A–B Loop", palette.text) { setAbRepeat() })
         content.addView(extras)
-        content.addView(chip("← Back to library", palette.accent) { showSongs() })
+        content.addView(chip("← Back to library", palette.accent) { nowScreenVisible = false; showSongs() }, marginParams(top = 12, bottom = 8))
+        updateNowPlayingDetails()
+        startProgressUpdates()
     }
+
+    private fun currentTrack(): Track? {
+        val uri = player?.currentMediaItem?.localConfiguration?.uri ?: return null
+        return tracks.firstOrNull { it.uri == uri }
+    }
+
+    private fun updateNowPlayingDetails() {
+        val p = player ?: return
+        val metadata = p.mediaMetadata
+        nowTitle?.text = metadata.title?.toString() ?: "No song selected"
+        nowArtist?.text = metadata.artist?.toString() ?: "Choose a song from your library"
+        nowPlayPause?.text = if (p.isPlaying) "❚❚  Pause" else "▶  Play"
+        val track = currentTrack()
+        val artUri = track?.artwork ?: metadata.artworkUri
+        nowArtwork?.let { image ->
+            image.setImageURI(null)
+            if (artUri != null) {
+                try { image.setImageURI(artUri) } catch (_: Exception) { image.setImageResource(android.R.drawable.ic_media_play) }
+            } else image.setImageResource(android.R.drawable.ic_media_play)
+        }
+        updateProgress()
+    }
+
+    private fun startProgressUpdates() {
+        handler.removeCallbacks(progressRunnable)
+        handler.post(progressRunnable)
+    }
+
+    private val progressRunnable = object : Runnable {
+        override fun run() {
+            if (!nowScreenVisible) return
+            updateProgress()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun updateProgress() {
+        val p = player ?: return
+        val duration = p.duration.takeIf { it > 0 } ?: 0L
+        nowSeek?.let { if (!it.isPressed) it.progress = if (duration > 0) (p.currentPosition * 1000L / duration).toInt() else 0 }
+        nowTime?.text = "${formatTime(p.currentPosition)}                                      ${formatTime(duration)}"
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun formatTime(ms: Long): String { val total = (ms / 1000).toInt(); return String.format("%d:%02d", total / 60, total % 60) }
 
@@ -260,6 +299,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPlaylists() {
+        nowScreenVisible = false; handler.removeCallbacks(progressRunnable)
         clearContent(); content.addView(chip("＋  Create playlist", palette.accent) { createPlaylist() })
         playlists.forEach { (name, songs) ->
             val box = card(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14, 12, 14, 12) })
@@ -285,6 +325,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRadio() {
+        nowScreenVisible = false; handler.removeCallbacks(progressRunnable)
         clearContent(); content.addView(chip("＋ Add internet radio station", palette.accent) { addRadio() })
         radio.forEach { (name, url) -> libraryTextRow(name, url) { player?.let { it.setMediaItem(MediaItem.fromUri(url)); it.prepare(); it.play(); status.text = "Playing radio: $name" } } }
         if (radio.isEmpty()) content.addView(emptyState("No stations saved. Add a station name and direct stream URL."))
@@ -301,6 +342,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSettings() {
+        nowScreenVisible = false; handler.removeCallbacks(progressRunnable)
         clearContent(); content.addView(label("APPEARANCE", 12f, true, palette.muted).apply { setPadding(4, 8, 4, 8) })
         listOf("White & Sky Blue", "Black & Sky Blue", "Metallic Gray & Sky Blue").forEachIndexed { i, name ->
             val selected = i == currentTheme
@@ -344,5 +386,5 @@ class MainActivity : AppCompatActivity() {
             })
         } } else { abStart = -1; abEnd = -1; status.text = "A–B repeat cleared." } }
 
-    override fun onDestroy() { if (::controllerFuture.isInitialized) MediaController.releaseFuture(controllerFuture); super.onDestroy() }
+    override fun onDestroy() { handler.removeCallbacks(progressRunnable); player?.removeListener(playerListener); if (::controllerFuture.isInitialized) MediaController.releaseFuture(controllerFuture); super.onDestroy() }
 }
